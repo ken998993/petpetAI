@@ -1,0 +1,64 @@
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader
+from model_unet import UNet
+from dataset_loader import DogEyeDataset
+import os
+
+def train_model():
+    # 1. 基本參數設定
+    EPOCHS = 50           # 訓練輪數
+    BATCH_SIZE = 8        # 每批次處理 8 張圖 (視顯卡記憶體調整)
+    LEARNING_RATE = 1e-4  # 學習率
+    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    # 2. 準備數據集 (請確保路徑正確)
+    train_dataset = DogEyeDataset(image_dir="data/images", mask_dir="data/masks")
+    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
+
+    # 3. 初始化模型、損失函數與優化器
+    # n_classes=5 (背景 + 4種病徵)
+    model = UNet(n_channels=3, n_classes=5).to(DEVICE)
+    
+    # 醫學影像分割常用的交叉熵損失
+    criterion = nn.CrossEntropyLoss() 
+    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
+
+    print(f"Starting training on {DEVICE}...")
+
+    # 4. 訓練迴圈
+    for epoch in range(EPOCHS):
+        model.train()
+        epoch_loss = 0
+        
+        for batch_idx, (images, masks) in enumerate(train_loader):
+            images = images.to(DEVICE)
+            masks = masks.to(DEVICE)
+
+            # 前向傳播
+            outputs = model(images)
+            loss = criterion(outputs, masks)
+
+            # 反向傳播與優化
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+
+            epoch_loss += loss.item()
+
+        avg_loss = epoch_loss / len(train_loader)
+        print(f"Epoch [{epoch+1}/{EPOCHS}], Loss: {avg_loss:.4f}")
+
+        # 5. 定期儲存模型權重
+        if (epoch + 1) % 10 == 0:
+            if not os.path.exists('models'):
+                os.makedirs('models')
+            torch.save(model.state_dict(), f"models/dogeyeseg_v{epoch+1}.pth")
+
+    # 最終儲存
+    torch.save(model.state_dict(), "models/dogeyeseg_v1.pth")
+    print("Training Complete! Model saved as models/dogeyeseg_v1.pth")
+
+if __name__ == "__main__":
+    train_model()
